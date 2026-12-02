@@ -1,0 +1,16 @@
+.*
+!.gitignore
+!.python-version
+
+
+__pycache__/
+/runs/
+/uv.lock
+
+
+*.png
+*.jpeg
+*.JPEG
+*.jpg
+/data/
+/wandb_logs/

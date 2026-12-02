@@ -1,0 +1,67 @@
+diff --git a/advrush/regularizer.py b/advrush/regularizer.py
+index 1ecf82a..6ec05f0 100644
+--- a/advrush/regularizer.py
++++ b/advrush/regularizer.py
+@@ -1,7 +1,6 @@
+ # import torch
+ # import copy
+ # import torch.nn as nn
+-from torch.autograd.gradcheck import zero_gradients
+ # from utils.utils import progress_bar
+ # import numpy as np
+ # import matplotlib.pyplot as plt
+@@ -34,7 +33,7 @@ class loss_cure():
+         outputs = self.net.eval()(inputs)
+         loss_z = self.criterion(outputs, targets) #self.net.eval()(inputs)
+ 
+-        loss_z.backward(torch.ones(targets.size(), dtype=torch.float).to(self.device)) #torch.ones(targets.size(), dtype=torch.float).to(self.device)
++        loss_z.backward(torch.ones(targets.size(), dtype=torch.float).to(self.device).sum()) #torch.ones(targets.size(), dtype=torch.float).to(self.device)
+         grad = inputs.grad.data + 0.0
+         norm_grad = grad.norm().item()
+         z = torch.sign(grad).detach() + 0.
+@@ -59,7 +58,7 @@ class loss_cure():
+         loss_pos = self.criterion(outputs_pos, targets)
+         loss_orig = self.criterion(outputs_orig, targets)
+         grad_diff = \
+-        torch.autograd.grad((loss_pos - loss_orig), inputs, grad_outputs=torch.ones(targets.size()).to(self.device),
++        torch.autograd.grad((loss_pos - loss_orig), inputs, grad_outputs=torch.ones(targets.size()).to(self.device).sum(),
+                             create_graph=True)[0]
+         reg = grad_diff.reshape(grad_diff.size(0), -1).norm(dim=1)
+         self.net.zero_grad()
+diff --git a/advrush/train_search.py b/advrush/train_search.py
+index 672b640..12ee4b9 100644
+--- a/advrush/train_search.py
++++ b/advrush/train_search.py
+@@ -197,7 +197,9 @@ def train(train_queue, valid_queue, model, architect, criterion, optimizer, lr,
+     top5.update(prec5.data.item(), n)
+ 
+     if step % args.report_freq == 0:
+-      logging.info('train %03d objs %e a_regs %e w_regs %e %f %f', step, objs.avg, a_regs.avg, w_regs.avg, top1.avg, top5.avg)
++      logging.info('train %03d objs %e a_regs %e w_regs %e %f %f t %.3f peak_alloc_GB %.3f', step, objs.avg, a_regs.avg, w_regs.avg, top1.avg, top5.avg, time.time(), torch.cuda.max_memory_allocated()/1e9)
++    if step + 1 >= int(os.environ.get('MAX_STEPS', 10**9)):
++      os._exit(0)
+ 
+   return top1.avg, objs.avg, a_regs.avg, w_regs.avg
+ 
+diff --git a/advrush/utils.py b/advrush/utils.py
+index 1e68b2d..ba83e82 100644
+--- a/advrush/utils.py
++++ b/advrush/utils.py
+@@ -33,7 +33,7 @@ def accuracy(output, target, topk=(1,)):
+ 
+   res = []
+   for k in topk:
+-    correct_k = correct[:k].view(-1).float().sum(0)
++    correct_k = correct[:k].reshape(-1).float().sum(0)
+     res.append(correct_k.mul_(100.0/batch_size))
+   return res
+ 
+@@ -127,7 +127,7 @@ def _data_imagenet(args):
+   return train_data
+ 
+ def count_parameters_in_MB(model):
+-  return np.sum(np.prod(v.size()) for name, v in model.named_parameters() if "auxiliary" not in name)/1e6
++  return sum(np.prod(v.size()) for name, v in model.named_parameters() if "auxiliary" not in name)/1e6
+ 
+ 
+ def save_checkpoint(state, is_best, save, epoch):

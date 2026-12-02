@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gear-nas"
+version = "0.1.0"
+description = "GEAR-NAS: Gradient-Efficient Adversarially Robust Neural Architecture Search"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0.0",
+    "pillow>=12.0.0",
+    "pydantic>=2.12.4",
+    "rich>=15.0.0",
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+    "typer>=0.29.0",
+    "autoattack",
+]
+
+[project.scripts]
+gear-nas = "gear_nas.__main__:main"
+
+[tool.uv.sources]
+autoattack = { git = "https://github.com/fra31/auto-attack" }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gear_nas"]

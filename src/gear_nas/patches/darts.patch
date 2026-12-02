@@ -1,0 +1,129 @@
+diff --git a/cnn/architect.py b/cnn/architect.py
+index bdd36c7..6bacd71 100644
+--- a/cnn/architect.py
++++ b/cnn/architect.py
+@@ -25,7 +25,7 @@ class Architect(object):
+     except:
+       moment = torch.zeros_like(theta)
+     dtheta = _concat(torch.autograd.grad(loss, self.model.parameters())).data + self.network_weight_decay*theta
+-    unrolled_model = self._construct_model_from_theta(theta.sub(eta, moment+dtheta))
++    unrolled_model = self._construct_model_from_theta(theta.sub(moment+dtheta, alpha=eta))
+     return unrolled_model
+ 
+   def step(self, input_train, target_train, input_valid, target_valid, eta, network_optimizer, unrolled):
+@@ -50,7 +50,7 @@ class Architect(object):
+     implicit_grads = self._hessian_vector_product(vector, input_train, target_train)
+ 
+     for g, ig in zip(dalpha, implicit_grads):
+-      g.data.sub_(eta, ig.data)
++      g.data.sub_(ig.data, alpha=eta)
+ 
+     for v, g in zip(self.model.arch_parameters(), dalpha):
+       if v.grad is None:
+@@ -76,17 +76,17 @@ class Architect(object):
+   def _hessian_vector_product(self, vector, input, target, r=1e-2):
+     R = r / _concat(vector).norm()
+     for p, v in zip(self.model.parameters(), vector):
+-      p.data.add_(R, v)
++      p.data.add_(v, alpha=R)
+     loss = self.model._loss(input, target)
+     grads_p = torch.autograd.grad(loss, self.model.arch_parameters())
+ 
+     for p, v in zip(self.model.parameters(), vector):
+-      p.data.sub_(2*R, v)
++      p.data.sub_(v, alpha=2*R)
+     loss = self.model._loss(input, target)
+     grads_n = torch.autograd.grad(loss, self.model.arch_parameters())
+ 
+     for p, v in zip(self.model.parameters(), vector):
+-      p.data.add_(R, v)
++      p.data.add_(v, alpha=R)
+ 
+     return [(x-y).div_(2*R) for x, y in zip(grads_p, grads_n)]
+ 
+diff --git a/cnn/train_search.py b/cnn/train_search.py
+index 067875b..ba0e3db 100644
+--- a/cnn/train_search.py
++++ b/cnn/train_search.py
+@@ -137,12 +137,12 @@ def train(train_queue, valid_queue, model, architect, criterion, optimizer, lr):
+     n = input.size(0)
+ 
+     input = Variable(input, requires_grad=False).cuda()
+-    target = Variable(target, requires_grad=False).cuda(async=True)
++    target = Variable(target, requires_grad=False).cuda(non_blocking=True)
+ 
+     # get a random minibatch from the search queue with replacement
+     input_search, target_search = next(iter(valid_queue))
+     input_search = Variable(input_search, requires_grad=False).cuda()
+-    target_search = Variable(target_search, requires_grad=False).cuda(async=True)
++    target_search = Variable(target_search, requires_grad=False).cuda(non_blocking=True)
+ 
+     architect.step(input, target, input_search, target_search, lr, optimizer, unrolled=args.unrolled)
+ 
+@@ -155,12 +155,14 @@ def train(train_queue, valid_queue, model, architect, criterion, optimizer, lr):
+     optimizer.step()
+ 
+     prec1, prec5 = utils.accuracy(logits, target, topk=(1, 5))
+-    objs.update(loss.data[0], n)
+-    top1.update(prec1.data[0], n)
+-    top5.update(prec5.data[0], n)
++    objs.update(loss.item(), n)
++    top1.update(prec1.item(), n)
++    top5.update(prec5.item(), n)
+ 
+     if step % args.report_freq == 0:
+-      logging.info('train %03d %e %f %f', step, objs.avg, top1.avg, top5.avg)
++      logging.info('train %03d %e %f %f t %.3f peak_alloc_GB %.3f', step, objs.avg, top1.avg, top5.avg, time.time(), torch.cuda.max_memory_allocated()/1e9)
++    if step + 1 >= int(os.environ.get('MAX_STEPS', 10**9)):
++      os._exit(0)
+ 
+   return top1.avg, objs.avg
+ 
+@@ -172,17 +174,18 @@ def infer(valid_queue, model, criterion):
+   model.eval()
+ 
+   for step, (input, target) in enumerate(valid_queue):
+-    input = Variable(input, volatile=True).cuda()
+-    target = Variable(target, volatile=True).cuda(async=True)
++    input = Variable(input).cuda()
++    target = Variable(target).cuda(non_blocking=True)
+ 
+-    logits = model(input)
+-    loss = criterion(logits, target)
++    with torch.no_grad():
++      logits = model(input)
++      loss = criterion(logits, target)
+ 
+     prec1, prec5 = utils.accuracy(logits, target, topk=(1, 5))
+     n = input.size(0)
+-    objs.update(loss.data[0], n)
+-    top1.update(prec1.data[0], n)
+-    top5.update(prec5.data[0], n)
++    objs.update(loss.item(), n)
++    top1.update(prec1.item(), n)
++    top5.update(prec5.item(), n)
+ 
+     if step % args.report_freq == 0:
+       logging.info('valid %03d %e %f %f', step, objs.avg, top1.avg, top5.avg)
+diff --git a/cnn/utils.py b/cnn/utils.py
+index 12f15f9..1105da3 100644
+--- a/cnn/utils.py
++++ b/cnn/utils.py
+@@ -32,7 +32,7 @@ def accuracy(output, target, topk=(1,)):
+ 
+   res = []
+   for k in topk:
+-    correct_k = correct[:k].view(-1).float().sum(0)
++    correct_k = correct[:k].reshape(-1).float().sum(0)
+     res.append(correct_k.mul_(100.0/batch_size))
+   return res
+ 
+@@ -80,7 +80,7 @@ def _data_transforms_cifar10(args):
+ 
+ 
+ def count_parameters_in_MB(model):
+-  return np.sum(np.prod(v.size()) for name, v in model.named_parameters() if "auxiliary" not in name)/1e6
++  return sum(np.prod(v.size()) for name, v in model.named_parameters() if "auxiliary" not in name)/1e6
+ 
+ 
+ def save_checkpoint(state, is_best, save):

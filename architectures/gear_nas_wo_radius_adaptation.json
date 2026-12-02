@@ -1,0 +1,140 @@
+{
+  "cells": {
+    "front": [
+      {
+        "op": "sep_conv_3x3",
+        "source": 0
+      },
+      {
+        "op": "sep_conv_3x3",
+        "source": 1
+      },
+      {
+        "op": "sep_conv_5x5",
+        "source": 1
+      },
+      {
+        "op": "sep_conv_5x5",
+        "source": 2
+      },
+      {
+        "op": "sep_conv_5x5",
+        "source": 0
+      },
+      {
+        "op": "sep_conv_5x5",
+        "source": 3
+      },
+      {
+        "op": "sep_conv_3x3",
+        "source": 0
+      },
+      {
+        "op": "sep_conv_3x3",
+        "source": 4
+      }
+    ],
+    "middle": [
+      {
+        "op": "dil_conv_5x5",
+        "source": 0
+      },
+      {
+        "op": "dil_conv_5x5",
+        "source": 1
+      },
+      {
+        "op": "skip_connect",
+        "source": 0
+      },
+      {
+        "op": "dil_conv_5x5",
+        "source": 1
+      },
+      {
+        "op": "sep_conv_5x5",
+        "source": 0
+      },
+      {
+        "op": "dil_conv_5x5",
+        "source": 1
+      },
+      {
+        "op": "dil_conv_5x5",
+        "source": 1
+      },
+      {
+        "op": "skip_connect",
+        "source": 2
+      }
+    ],
+    "rear": [
+      {
+        "op": "skip_connect",
+        "source": 0
+      },
+      {
+        "op": "skip_connect",
+        "source": 1
+      },
+      {
+        "op": "dil_conv_3x3",
+        "source": 1
+      },
+      {
+        "op": "dil_conv_3x3",
+        "source": 2
+      },
+      {
+        "op": "skip_connect",
+        "source": 2
+      },
+      {
+        "op": "dil_conv_3x3",
+        "source": 3
+      },
+      {
+        "op": "dil_conv_3x3",
+        "source": 1
+      },
+      {
+        "op": "dil_conv_3x3",
+        "source": 4
+      }
+    ],
+    "reduction": [
+      {
+        "op": "avg_pool_3x3",
+        "source": 0
+      },
+      {
+        "op": "avg_pool_3x3",
+        "source": 1
+      },
+      {
+        "op": "avg_pool_3x3",
+        "source": 1
+      },
+      {
+        "op": "sep_conv_5x5",
+        "source": 2
+      },
+      {
+        "op": "avg_pool_3x3",
+        "source": 0
+      },
+      {
+        "op": "avg_pool_3x3",
+        "source": 1
+      },
+      {
+        "op": "avg_pool_3x3",
+        "source": 1
+      },
+      {
+        "op": "avg_pool_3x3",
+        "source": 3
+      }
+    ]
+  }
+}

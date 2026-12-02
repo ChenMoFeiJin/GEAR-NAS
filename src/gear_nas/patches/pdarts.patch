@@ -1,0 +1,51 @@
+diff --git a/train_search.py b/train_search.py
+index 3684c77..4f8f505 100644
+--- a/train_search.py
++++ b/train_search.py
+@@ -120,11 +120,12 @@ def main():
+         drop_rate = args.dropout_rate
+     else:
+         drop_rate = [0.0, 0.0, 0.0]
+-    eps_no_archs = [10, 10, 10]
++    eps_no_archs = [int(os.environ.get('PDARTS_EPS_NO_ARCH', 10))] * 3
+     for sp in range(len(num_to_keep)):
+         model = Network(args.init_channels + int(add_width[sp]), CIFAR_CLASSES, args.layers + int(add_layers[sp]), criterion, switches_normal=switches_normal, switches_reduce=switches_reduce, p=float(drop_rate[sp]))
+         model = nn.DataParallel(model)
+         model = model.cuda()
++        torch.cuda.reset_peak_memory_stats()
+         logging.info("param size = %fMB", utils.count_parameters_in_MB(model))
+         network_params = []
+         for k, v in model.named_parameters():
+@@ -302,7 +303,9 @@ def train(train_queue, valid_queue, model, network_params, criterion, optimizer,
+         top5.update(prec5.data.item(), n)
+ 
+         if step % args.report_freq == 0:
+-            logging.info('TRAIN Step: %03d Objs: %e R1: %f R5: %f', step, objs.avg, top1.avg, top5.avg)
++            logging.info('TRAIN Step: %03d Objs: %e R1: %f R5: %f t %.3f peak_alloc_GB %.3f', step, objs.avg, top1.avg, top5.avg, time.time(), torch.cuda.max_memory_allocated()/1e9)
++        if step + 1 >= int(os.environ.get('MAX_STEPS', 10**9)):
++            break
+ 
+     return top1.avg, objs.avg
+ 
+diff --git a/utils.py b/utils.py
+index 5cc3e48..7ba200a 100644
+--- a/utils.py
++++ b/utils.py
+@@ -32,7 +32,7 @@ def accuracy(output, target, topk=(1,)):
+ 
+   res = []
+   for k in topk:
+-    correct_k = correct[:k].view(-1).float().sum(0)
++    correct_k = correct[:k].reshape(-1).float().sum(0)
+     res.append(correct_k.mul_(100.0/batch_size))
+   return res
+ 
+@@ -99,7 +99,7 @@ def _data_transforms_cifar100(args):
+ 
+ 
+ def count_parameters_in_MB(model):
+-  return np.sum(np.prod(v.size()) for name, v in model.named_parameters() if "auxiliary" not in name)/1e6
++  return sum(np.prod(v.size()) for name, v in model.named_parameters() if "auxiliary" not in name)/1e6
+ 
+ 
+ def save_checkpoint(state, is_best, save):
